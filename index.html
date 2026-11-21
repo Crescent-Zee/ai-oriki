@@ -181,6 +181,76 @@ main { max-width: 1400px; margin: 0 auto; padding: 2rem; }
     font-size: 0.9rem;
     color: #a0a0b0;
 }
+/* NEW: Feedback widget styles */
+.feedback-widget {
+    margin-top: 2rem;
+    padding: 1.5rem;
+    background: #1a1a2e;
+    border-radius: 16px;
+    border: 1px solid #2a2a3e;
+    text-align: center;
+}
+.feedback-widget h3 {
+    color: #f4a261;
+    margin-bottom: 1rem;
+    font-size: 1.1rem;
+}
+.feedback-buttons {
+    display: flex;
+    gap: 0.75rem;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-bottom: 1rem;
+}
+.feedback-btn {
+    padding: 0.75rem 1.5rem;
+    border-radius: 30px;
+    border: 1px solid #2a2a3e;
+    background: transparent;
+    color: #e0e0e0;
+    cursor: pointer;
+    font-size: 1rem;
+    transition: all 0.2s;
+}
+.feedback-btn:hover {
+    border-color: #e76f51;
+    background: rgba(231, 111, 81, 0.1);
+}
+.feedback-btn.selected {
+    background: linear-gradient(135deg, #f4a261, #e76f51);
+    border-color: #e76f51;
+    color: white;
+}
+.feedback-comment {
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border-radius: 12px;
+    border: 1px solid #2a2a3e;
+    background: #0f0f1a;
+    color: #e0e0e0;
+    font-family: inherit;
+    font-size: 0.9rem;
+    margin-top: 1rem;
+    resize: vertical;
+    min-height: 60px;
+}
+.feedback-submit {
+    margin-top: 1rem;
+    padding: 0.75rem 2rem;
+    border-radius: 30px;
+    border: none;
+    background: linear-gradient(135deg, #f4a261, #e76f51);
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 0.95rem;
+}
+.feedback-submit:hover { opacity: 0.9; }
+.feedback-thanks {
+    color: #2ecc71;
+    font-weight: 600;
+    padding: 1rem;
+}
 .not-found { text-align: center; padding: 4rem 2rem; }
 .not-found h2 { color: #e76f51; margin-bottom: 1rem; }
 .suggestions {
@@ -222,6 +292,7 @@ main { max-width: 1400px; margin: 0 auto; padding: 2rem; }
 <script>
 const API_URL = window.location.origin;
 let allEntries = [];
+let currentSessionId = 'session_' + Date.now();
 
 async function loadOriki() {
     const grid = document.getElementById('grid');
@@ -248,7 +319,6 @@ function renderGrid(entries) {
         } else if (!isReal) {
             performerLine = `<div class="performer" style="color:#3498db;">🔊 AI-generated chanting</div>`;
         }
-        
         return `
             <div class="card" onclick="showDetail('${e.id}')">
                 <span class="card-badge ${isReal ? 'badge-recorded' : 'badge-tts'}">
@@ -294,7 +364,7 @@ async function showDetail(id) {
     
     detail.innerHTML = `
         <button class="back-btn" onclick="backToBrowse()">← Back</button>
-        <h2>${e.town}</h2>
+        <h2 data-oriki-id="${e.id}">${e.town}</h2>
         <div class="meta">${e.state} · ${isReal ? '🎙️ Real Recording' : '🔊 AI-Generated'}</div>
         ${performerHTML}
         <div class="audio-player">
@@ -308,13 +378,64 @@ async function showDetail(id) {
             <strong>🆔 ID:</strong> ${e.id}<br>
             <strong>🎵 Audio:</strong> ${isReal ? 'Real field recording' : 'AI-synthesized'}
         </div>
+        
+        <div class="feedback-widget" id="feedbackWidget">
+            <h3>Was this Oríkì helpful?</h3>
+            <div class="feedback-buttons">
+                <button class="feedback-btn" onclick="rateOriki('helpful')" data-rating="helpful">👍 Helpful</button>
+                <button class="feedback-btn" onclick="rateOriki('okay')" data-rating="okay">😐 Okay</button>
+                <button class="feedback-btn" onclick="rateOriki('not-helpful')" data-rating="not-helpful">👎 Not helpful</button>
+            </div>
+            <textarea class="feedback-comment" id="feedbackComment" placeholder="Any comments? (optional)"></textarea>
+            <button class="feedback-submit" onclick="submitFeedback('${e.id}', '${e.town.replace(/'/g, "\\'")}')">Submit Feedback</button>
+        </div>
     `;
     window.scrollTo(0, 0);
+}
+
+function rateOriki(rating) {
+    document.querySelectorAll('.feedback-btn').forEach(b => b.classList.remove('selected'));
+    document.querySelector(`[data-rating="${rating}"]`).classList.add('selected');
+    window._selectedRating = rating;
+}
+
+async function submitFeedback(orikiId, town) {
+    const rating = window._selectedRating || '';
+    const comment = document.getElementById('feedbackComment').value.trim();
+    
+    if (!rating) {
+        alert('Please select a rating first.');
+        return;
+    }
+    
+    try {
+        const res = await fetch(API_URL + '/api/feedback', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                oriki_id: orikiId,
+                town: town,
+                rating: rating,
+                comment: comment,
+                session_id: currentSessionId
+            })
+        });
+        const data = await res.json();
+        if (data.success) {
+            document.getElementById('feedbackWidget').innerHTML = 
+                '<div class="feedback-thanks">✅ Thank you for your feedback!</div>';
+        } else {
+            alert('Could not submit feedback. Please try again.');
+        }
+    } catch (err) {
+        alert('Error: ' + err.message);
+    }
 }
 
 function backToBrowse() {
     document.getElementById('detailView').classList.remove('active');
     document.getElementById('browseView').style.display = 'block';
+    window._selectedRating = null;
 }
 
 async function doSearch() {
@@ -346,6 +467,16 @@ async function doSearch() {
                     <audio controls src="${audioUrl}"></audio>
                 </div>
                 <div class="oriki-text">${entry.text}</div>
+                <div class="feedback-widget" id="feedbackWidget">
+                    <h3>Was this Oríkì helpful?</h3>
+                    <div class="feedback-buttons">
+                        <button class="feedback-btn" onclick="rateOriki('helpful')" data-rating="helpful">👍 Helpful</button>
+                        <button class="feedback-btn" onclick="rateOriki('okay')" data-rating="okay">😐 Okay</button>
+                        <button class="feedback-btn" onclick="rateOriki('not-helpful')" data-rating="not-helpful">👎 Not helpful</button>
+                    </div>
+                    <textarea class="feedback-comment" id="feedbackComment" placeholder="Any comments? (optional)"></textarea>
+                    <button class="feedback-submit" onclick="submitFeedback('${entry.id}', '${entry.town.replace(/'/g, "\\'")}')">Submit Feedback</button>
+                </div>
             </div>
         `;
     } else {

@@ -1,9 +1,10 @@
 """
-AI-Oríkì Flask API — Render deployment
+AI-Oríkì Flask API — with feedback storage
 """
 import json
 import os
 import numpy as np
+from datetime import datetime
 from flask import Flask, request, jsonify, send_file
 from flask_cors import CORS
 from fuzzywuzzy import fuzz
@@ -80,7 +81,7 @@ CORS(app)
 
 @app.route("/", methods=["GET"])
 def home():
-    return jsonify({"name": "AI-Oríkì API", "version": "1.0", "entries": len(retrieval_dataset)})
+    return jsonify({"name": "AI-Oríkì API", "version": "1.1", "entries": len(retrieval_dataset)})
 
 @app.route("/app", methods=["GET"])
 def serve_frontend():
@@ -120,9 +121,74 @@ def serve_audio(filename):
         return send_file(audio_path)
     return jsonify({"error": "Audio not found"}), 404
 
+# ============================================
+# FEEDBACK ENDPOINT (UPDATED — NOW SAVES)
+# ============================================
 @app.route("/api/feedback", methods=["POST"])
 def feedback():
-    return jsonify({"success": True, "message": "Thank you for your feedback!"})
+    """Store user feedback permanently."""
+    try:
+        data = request.get_json() or {}
+        feedback_entry = {
+            "timestamp": datetime.now().isoformat(),
+            "oriki_id": data.get("oriki_id", ""),
+            "town": data.get("town", ""),
+            "rating": data.get("rating", ""),
+            "nps_score": data.get("nps_score", ""),
+            "comment": data.get("comment", ""),
+            "session_id": data.get("session_id", "")
+        }
+        
+        # Ensure data directory exists
+        os.makedirs("data", exist_ok=True)
+        feedback_file = "data/feedback.json"
+        
+        # Load existing feedback or start fresh
+        if os.path.exists(feedback_file):
+            with open(feedback_file, "r", encoding="utf-8") as f:
+                all_feedback = json.load(f)
+        else:
+            all_feedback = []
+        
+        # Append new feedback
+        all_feedback.append(feedback_entry)
+        
+        # Save
+        with open(feedback_file, "w", encoding="utf-8") as f:
+            json.dump(all_feedback, f, ensure_ascii=False, indent=2)
+        
+        print(f"📝 Feedback saved: {feedback_entry['rating']} for {feedback_entry['town']}")
+        return jsonify({"success": True, "message": "Thank you for your feedback!"})
+    
+    except Exception as e:
+        print(f"❌ Feedback error: {e}")
+        return jsonify({"success": False, "error": str(e)}), 500
+
+@app.route("/api/feedback/stats", methods=["GET"])
+def feedback_stats():
+    """Return aggregated feedback statistics."""
+    feedback_file = "data/feedback.json"
+    if not os.path.exists(feedback_file):
+        return jsonify({"total": 0, "stats": {}})
+    
+    with open(feedback_file, "r", encoding="utf-8") as f:
+        all_feedback = json.load(f)
+    
+    if not all_feedback:
+        return jsonify({"total": 0, "stats": {}})
+    
+    total = len(all_feedback)
+    ratings = [f.get("rating") for f in all_feedback if f.get("rating")]
+    nps_scores = [f.get("nps_score") for f in all_feedback if f.get("nps_score") not in ["", None]]
+    
+    return jsonify({
+        "total": total,
+        "positive_ratings": ratings.count("helpful"),
+        "neutral_ratings": ratings.count("okay"),
+        "negative_ratings": ratings.count("not-helpful"),
+        "nps_responses": len(nps_scores),
+        "average_nps": sum(nps_scores) / len(nps_scores) if nps_scores else 0
+    })
 
 # ============================================
 # RUN
